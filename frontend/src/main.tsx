@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   Boxes,
+  Brain,
   Check,
   ChevronRight,
   CircleAlert,
@@ -17,13 +20,13 @@ import {
   Search,
   Settings2,
   Sparkles,
-  Wand2
+  Trash2
 } from "lucide-react";
 import "./styles.css";
 
 const API_BASE = "http://localhost:8787/api";
 
-type View = "projects" | "new" | "execute" | "scenarios" | "tools";
+type View = "projects" | "new" | "execute" | "scenarios" | "tools" | "models";
 type ProjectStatus =
   | "draft"
   | "waiting_plan_confirm"
@@ -42,6 +45,7 @@ type PlanStep = {
   status: StepStatus;
   requiresConfirmation: boolean;
   toolType: string;
+  expectedOutput?: string;
   output: string;
 };
 
@@ -58,7 +62,14 @@ type Project = {
   id: string;
   title: string;
   goal: string;
+  background?: string;
+  expectedOutputType?: string;
   scenarioType: string;
+  modelConfigId?: string | null;
+  modelConfigName?: string;
+  planSource?: string;
+  planSummary?: string;
+  finalDeliverable?: unknown;
   status: ProjectStatus;
   currentStepId: string | null;
   finalOutput: string;
@@ -73,8 +84,28 @@ type ScenarioPack = {
   name: string;
   description: string;
   sourceProjectId: string;
+  scenarioType?: string;
   stepsTemplate: PlanStep[];
   tools: string[];
+  createdAt: string;
+};
+
+type ScenarioType = {
+  id: string;
+  name: string;
+  description: string;
+};
+
+type ModelConfig = {
+  id: string;
+  name: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  isDefault: boolean;
+  hasApiKey: boolean;
   createdAt: string;
 };
 
@@ -149,19 +180,25 @@ function App() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [scenarioPacks, setScenarioPacks] = useState<ScenarioPack[]>([]);
   const [tools, setTools] = useState<ToolAsset[]>([]);
+  const [scenarioTypes, setScenarioTypes] = useState<ScenarioType[]>([]);
+  const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>([]);
   const [error, setError] = useState("");
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) || projects[0];
 
   const refresh = async () => {
-    const [projectList, packList, toolList] = await Promise.all([
+    const [projectList, packList, toolList, scenarioTypeList, modelConfigList] = await Promise.all([
       request<Project[]>("/projects"),
       request<ScenarioPack[]>("/scenario-packs"),
-      request<ToolAsset[]>("/tools")
+      request<ToolAsset[]>("/tools"),
+      request<ScenarioType[]>("/scenario-types"),
+      request<ModelConfig[]>("/model-configs")
     ]);
     setProjects(projectList);
     setScenarioPacks(packList);
     setTools(toolList);
+    setScenarioTypes(scenarioTypeList);
+    setModelConfigs(modelConfigList);
     if (!selectedProjectId && projectList[0]) {
       setSelectedProjectId(projectList[0].id);
     }
@@ -181,45 +218,40 @@ function App() {
     { id: "new" as const, label: "新建目标", icon: Plus },
     { id: "execute" as const, label: "执行台", icon: Play },
     { id: "scenarios" as const, label: "场景包", icon: Archive },
-    { id: "tools" as const, label: "能力资产", icon: Boxes }
+    { id: "tools" as const, label: "能力资产", icon: Boxes },
+    { id: "models" as const, label: "模型配置", icon: Brain }
   ];
 
   return (
     <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Sparkles size={20} />
-          </div>
-          <div>
-            <strong>Goalfy Demo</strong>
-            <span>目标执行平台</span>
-          </div>
-        </div>
-
-        <nav className="nav">
-          {nav.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                className={view === item.id ? "nav-item active" : "nav-item"}
-                onClick={() => setView(item.id)}
-              >
-                <Icon size={18} />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-note">
-          <Wand2 size={16} />
-          <span>核心闭环：目标、计划、执行、确认、沉淀、复用。</span>
-        </div>
-      </aside>
-
       <main className="main">
+        <header className="app-header">
+          <div className="brand">
+            <div className="brand-mark">
+              <Sparkles size={20} />
+            </div>
+            <div>
+              <strong>Goalfy Demo</strong>
+              <span>目标执行平台</span>
+            </div>
+          </div>
+          <nav className="nav">
+            {nav.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  className={view === item.id ? "nav-item active" : "nav-item"}
+                  onClick={() => setView(item.id)}
+                >
+                  <Icon size={18} />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </header>
+
         <header className="topbar">
           <div>
             <p className="eyebrow">GoalfyAI-like MVP</p>
@@ -246,6 +278,9 @@ function App() {
               setSelectedProjectId(project.id);
               setView("execute");
             }}
+            scenarioTypes={scenarioTypes}
+            modelConfigs={modelConfigs}
+            onScenarioTypeCreated={(scenarioType) => setScenarioTypes((current) => [...current, scenarioType])}
             onError={setError}
           />
         )}
@@ -279,6 +314,13 @@ function App() {
             onError={setError}
           />
         )}
+        {view === "models" && (
+          <ModelConfigView
+            modelConfigs={modelConfigs}
+            onCreated={(config) => setModelConfigs((current) => [config, ...current.map((item) => ({ ...item, isDefault: config.isDefault ? false : item.isDefault }))])}
+            onError={setError}
+          />
+        )}
       </main>
     </div>
   );
@@ -290,7 +332,8 @@ function pageTitle(view: View) {
     new: "新建目标项目",
     execute: "项目执行台",
     scenarios: "场景包",
-    tools: "能力资产"
+    tools: "能力资产",
+    models: "模型配置"
   };
   return labels[view];
 }
@@ -326,25 +369,67 @@ function ProjectsView({ projects, onOpen, onNew }: { projects: Project[]; onOpen
 
 function NewProjectView({
   onCreated,
+  scenarioTypes,
+  modelConfigs,
+  onScenarioTypeCreated,
   onError
 }: {
   onCreated: (project: Project) => void;
+  scenarioTypes: ScenarioType[];
+  modelConfigs: ModelConfig[];
+  onScenarioTypeCreated: (scenarioType: ScenarioType) => void;
   onError: (message: string) => void;
 }) {
   const [goal, setGoal] = useState("帮我为一家跨境电商品牌制定 Google Ads 投放优化方案");
   const [title, setTitle] = useState("跨境电商 Google Ads 投放优化");
-  const [scenarioType, setScenarioType] = useState("marketing");
+  const [background, setBackground] = useState("品牌主营消费电子配件，目标市场为北美，预算有限，希望先找到高确定性优化动作。");
+  const [expectedOutputType, setExpectedOutputType] = useState("完整 Markdown 投放优化方案");
+  const [scenarioType, setScenarioType] = useState(scenarioTypes[0]?.id || "marketing");
+  const [newScenarioTypeName, setNewScenarioTypeName] = useState("");
+  const [modelConfigId, setModelConfigId] = useState(modelConfigs.find((item) => item.isDefault)?.id || modelConfigs[0]?.id || "");
   const { busy, run } = useAsyncAction();
+
+  useEffect(() => {
+    if (!scenarioType && scenarioTypes[0]) {
+      setScenarioType(scenarioTypes[0].id);
+    }
+  }, [scenarioType, scenarioTypes]);
+
+  useEffect(() => {
+    if (!modelConfigId && modelConfigs[0]) {
+      setModelConfigId(modelConfigs.find((item) => item.isDefault)?.id || modelConfigs[0].id);
+    }
+  }, [modelConfigId, modelConfigs]);
+
+  const addScenarioType = async () => {
+    if (!newScenarioTypeName.trim()) {
+      return;
+    }
+    try {
+      const scenarioTypeItem = await run(() =>
+        request<ScenarioType>("/scenario-types", {
+          method: "POST",
+          body: JSON.stringify({ name: newScenarioTypeName.trim() })
+        })
+      );
+      onScenarioTypeCreated(scenarioTypeItem);
+      setScenarioType(scenarioTypeItem.id);
+      setNewScenarioTypeName("");
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : "新增场景类型失败");
+    }
+  };
 
   const create = async () => {
     try {
       await run(async () => {
         const project = await request<Project>("/projects", {
           method: "POST",
-          body: JSON.stringify({ title, goal, scenarioType })
+          body: JSON.stringify({ title, goal, background, expectedOutputType, scenarioType, modelConfigId })
         });
         const withPlan = await request<Project>(`/projects/${project.id}/generate-plan`, {
-          method: "POST"
+          method: "POST",
+          body: JSON.stringify({ modelConfigId })
         });
         onCreated(withPlan);
       });
@@ -365,27 +450,51 @@ function NewProjectView({
         <label>
           场景类型
           <select value={scenarioType} onChange={(event) => setScenarioType(event.target.value)}>
-            <option value="marketing">营销方案</option>
-            <option value="research">调研报告</option>
+            {scenarioTypes.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="inline-form">
+          <input
+            value={newScenarioTypeName}
+            onChange={(event) => setNewScenarioTypeName(event.target.value)}
+            placeholder="新增场景类型，例如：代码审查"
+          />
+          <button className="secondary-button" onClick={addScenarioType} disabled={busy || !newScenarioTypeName.trim()}>
+            <Plus size={16} />
+            新增
+          </button>
+        </div>
+        <label>
+          大模型配置
+          <select value={modelConfigId} onChange={(event) => setModelConfigId(event.target.value)}>
+            <option value="">未配置模型，使用本地 fallback</option>
+            {modelConfigs.map((config) => (
+              <option key={config.id} value={config.id}>
+                {config.name} / {config.model}
+              </option>
+            ))}
           </select>
         </label>
         <label>
           目标描述
           <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={8} />
         </label>
+        <label>
+          业务背景
+          <textarea value={background} onChange={(event) => setBackground(event.target.value)} rows={4} />
+        </label>
+        <label>
+          期望产出
+          <input value={expectedOutputType} onChange={(event) => setExpectedOutputType(event.target.value)} />
+        </label>
         <button className="primary-button large" onClick={create} disabled={busy || !goal.trim()}>
           {busy ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
           生成执行计划
         </button>
-      </div>
-      <div className="hint-panel">
-        <h3>Demo 会展示什么</h3>
-        <ul>
-          <li>AI 将目标拆成可编辑计划</li>
-          <li>关键工具调用前需要人工确认</li>
-          <li>执行过程有日志和步骤产出</li>
-          <li>完成后可保存为场景包复用</li>
-        </ul>
       </div>
     </section>
   );
@@ -412,6 +521,12 @@ function ExecutionView({
   const waitingStep = project.steps.find((step) => step.status === "waiting_confirm");
   const canEdit = project.status === "waiting_plan_confirm" || project.status === "draft";
   const canSavePack = project.status === "completed";
+  const toolOptions = [
+    { value: "llm_generate", label: "LLM 生成" },
+    { value: "mock_search", label: "搜索工具" },
+    { value: "mock_analysis", label: "分析工具" },
+    { value: "mock_document", label: "文档工具" }
+  ];
 
   const mutate = async (action: () => Promise<Project>) => {
     try {
@@ -444,6 +559,48 @@ function ExecutionView({
     }
   };
 
+  const updateEditingStep = (stepId: string, patch: Partial<PlanStep>) => {
+    setEditingSteps((current) => current.map((item) => (item.id === stepId ? { ...item, ...patch } : item)));
+  };
+
+  const addStepAfter = (index: number) => {
+    const step: PlanStep = {
+      id: crypto.randomUUID(),
+      order: index + 2,
+      title: "新增步骤",
+      description: "描述这一步要完成什么，以及它依赖哪些上游结果。",
+      status: "pending",
+      requiresConfirmation: false,
+      toolType: "llm_generate",
+      expectedOutput: "结构化步骤产出",
+      output: ""
+    };
+    setEditingSteps((current) => {
+      const next = [...current];
+      next.splice(index + 1, 0, step);
+      return next.map((item, itemIndex) => ({ ...item, order: itemIndex + 1 }));
+    });
+  };
+
+  const deleteStep = (stepId: string) => {
+    setEditingSteps((current) =>
+      current.filter((item) => item.id !== stepId).map((item, itemIndex) => ({ ...item, order: itemIndex + 1 }))
+    );
+  };
+
+  const moveStep = (index: number, direction: -1 | 1) => {
+    setEditingSteps((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) {
+        return current;
+      }
+      const next = [...current];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next.map((step, stepIndex) => ({ ...step, order: stepIndex + 1 }));
+    });
+  };
+
   return (
     <section className="execution-layout">
       <aside className="steps-panel">
@@ -464,39 +621,56 @@ function ExecutionView({
                   <>
                     <input
                       value={step.title}
-                      onChange={(event) =>
-                        setEditingSteps((current) =>
-                          current.map((item) => (item.id === step.id ? { ...item, title: event.target.value } : item))
-                        )
-                      }
+                      onChange={(event) => updateEditingStep(step.id, { title: event.target.value })}
                     />
                     <textarea
                       value={step.description}
                       rows={3}
-                      onChange={(event) =>
-                        setEditingSteps((current) =>
-                          current.map((item) =>
-                            item.id === step.id ? { ...item, description: event.target.value } : item
-                          )
-                        )
-                      }
+                      onChange={(event) => updateEditingStep(step.id, { description: event.target.value })}
+                    />
+                    <input
+                      value={step.expectedOutput || ""}
+                      onChange={(event) => updateEditingStep(step.id, { expectedOutput: event.target.value })}
+                      placeholder="这一步预期产出什么"
                     />
                     <div className="inline-controls">
                       <label className="checkbox-label">
                         <input
                           type="checkbox"
                           checked={step.requiresConfirmation}
-                          onChange={(event) =>
-                            setEditingSteps((current) =>
-                              current.map((item) =>
-                                item.id === step.id ? { ...item, requiresConfirmation: event.target.checked } : item
-                              )
-                            )
-                          }
+                          onChange={(event) => updateEditingStep(step.id, { requiresConfirmation: event.target.checked })}
                         />
                         关键确认
                       </label>
-                      <span>{toolLabel(step.toolType)}</span>
+                      <select value={step.toolType} onChange={(event) => updateEditingStep(step.id, { toolType: event.target.value })}>
+                        {toolOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="step-actions">
+                      <button className="secondary-button" onClick={() => moveStep(index, -1)} disabled={index === 0}>
+                        <ArrowUp size={15} />
+                        上移
+                      </button>
+                      <button
+                        className="secondary-button"
+                        onClick={() => moveStep(index, 1)}
+                        disabled={index === editingSteps.length - 1}
+                      >
+                        <ArrowDown size={15} />
+                        下移
+                      </button>
+                      <button className="secondary-button" onClick={() => addStepAfter(index)}>
+                        <Plus size={15} />
+                        加步骤
+                      </button>
+                      <button className="secondary-button danger" onClick={() => deleteStep(step.id)} disabled={editingSteps.length <= 1}>
+                        <Trash2 size={15} />
+                        删除
+                      </button>
                     </div>
                   </>
                 ) : (
@@ -600,27 +774,26 @@ function ExecutionView({
       <aside className="context-panel">
         <div className="panel-header">
           <div>
-            <p className="eyebrow">Context</p>
-            <h2>产出与工具</h2>
+            <p className="eyebrow">Deliverable</p>
+            <h2>最终产出</h2>
           </div>
         </div>
 
-        <div className="output-list">
-          {project.steps
-            .filter((step) => step.output)
-            .map((step) => (
-              <article className="output-card" key={step.id}>
-                <div className="card-row">
-                  <strong>{step.title}</strong>
-                  <span>{toolLabel(step.toolType)}</span>
-                </div>
-                <pre>{step.output}</pre>
-              </article>
-            ))}
-          {!project.steps.some((step) => step.output) && (
+        <div className="final-report">
+          {project.status === "completed" && project.finalOutput ? (
+            <>
+              <div className="card-row">
+                <span className="status completed">报告已生成</span>
+                <button className="secondary-button" onClick={() => navigator.clipboard?.writeText(project.finalOutput)}>
+                  复制
+                </button>
+              </div>
+              <pre>{project.finalOutput}</pre>
+            </>
+          ) : (
             <div className="empty-mini">
               <FileText size={22} />
-              <span>步骤完成后会出现结构化产出。</span>
+              <span>项目执行完成后，这里会生成完整方案或调研报告。</span>
             </div>
           )}
         </div>
@@ -730,6 +903,162 @@ function ToolsView({
           </div>
         </article>
       ))}
+    </section>
+  );
+}
+
+function ModelConfigView({
+  modelConfigs,
+  onCreated,
+  onError
+}: {
+  modelConfigs: ModelConfig[];
+  onCreated: (config: ModelConfig) => void;
+  onError: (message: string) => void;
+}) {
+  const [form, setForm] = useState({
+    name: "DeepSeek",
+    provider: "openai-compatible",
+    baseUrl: "https://api.deepseek.com/v1",
+    apiKey: "",
+    model: "deepseek-chat",
+    temperature: 0.3,
+    maxTokens: 1600,
+    isDefault: true
+  });
+  const [testResult, setTestResult] = useState("");
+  const { busy, run } = useAsyncAction();
+
+  const update = (patch: Partial<typeof form>) => {
+    setForm((current) => ({ ...current, ...patch }));
+  };
+
+  const create = async () => {
+    try {
+      setTestResult("");
+      const config = await run(() =>
+        request<ModelConfig>("/model-configs", {
+          method: "POST",
+          body: JSON.stringify(form)
+        })
+      );
+      onCreated(config);
+      setForm((current) => ({ ...current, apiKey: "", isDefault: false }));
+      setTestResult("模型配置已保存。API Key 只保存在本地后端内存中。");
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : "保存模型配置失败");
+    }
+  };
+
+  const test = async (config: ModelConfig) => {
+    try {
+      const result = await run(() =>
+        request<{ ok: boolean; content: string }>(`/model-configs/${config.id}/test`, {
+          method: "POST"
+        })
+      );
+      setTestResult(result.content || "连接成功");
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : "模型连接测试失败");
+    }
+  };
+
+  return (
+    <section className="model-layout">
+      <div className="create-panel">
+        <p className="eyebrow">LLM Config</p>
+        <h2>添加大模型配置</h2>
+        <div className="form-grid">
+          <label>
+            配置名称
+            <input value={form.name} onChange={(event) => update({ name: event.target.value })} />
+          </label>
+          <label>
+            Provider
+            <select value={form.provider} onChange={(event) => update({ provider: event.target.value })}>
+              <option value="openai-compatible">OpenAI Compatible</option>
+              <option value="openai">OpenAI</option>
+              <option value="dashscope">通义兼容模式</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <label>
+            Base URL
+            <input value={form.baseUrl} onChange={(event) => update({ baseUrl: event.target.value })} />
+          </label>
+          <label>
+            Model
+            <input value={form.model} onChange={(event) => update({ model: event.target.value })} />
+          </label>
+          <label>
+            Temperature
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={form.temperature}
+              onChange={(event) => update({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            Max Tokens
+            <input
+              type="number"
+              min="256"
+              step="128"
+              value={form.maxTokens}
+              onChange={(event) => update({ maxTokens: Number(event.target.value) })}
+            />
+          </label>
+          <label className="full-span">
+            API Key
+            <input
+              type="password"
+              value={form.apiKey}
+              onChange={(event) => update({ apiKey: event.target.value })}
+              placeholder="只保存在当前本地后端内存，不写入 Git"
+            />
+          </label>
+          <label className="checkbox-label full-span">
+            <input type="checkbox" checked={form.isDefault} onChange={(event) => update({ isDefault: event.target.checked })} />
+            设为默认模型
+          </label>
+        </div>
+        <button className="primary-button large" onClick={create} disabled={busy || !form.apiKey.trim()}>
+          {busy ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+          保存模型配置
+        </button>
+        {testResult && <div className="success-banner">{testResult}</div>}
+      </div>
+
+      <div className="content-grid">
+        {modelConfigs.map((config) => (
+          <article className="project-card" key={config.id}>
+            <div className="card-row">
+              <span className={config.isDefault ? "status completed" : "status"}>{config.isDefault ? "默认" : "可用"}</span>
+              <span className="muted">{config.provider}</span>
+            </div>
+            <h2>{config.name}</h2>
+            <p>{config.baseUrl}</p>
+            <div className="metrics">
+              <span>{config.model}</span>
+              <span>{config.hasApiKey ? "已配置 Key" : "未配置 Key"}</span>
+            </div>
+            <button className="secondary-button" onClick={() => test(config)} disabled={busy || !config.hasApiKey}>
+              <RefreshCw size={16} />
+              测试连接
+            </button>
+          </article>
+        ))}
+        {!modelConfigs.length && (
+          <div className="empty-state">
+            <Brain size={34} />
+            <h2>还没有模型配置</h2>
+            <p>保存一个 DeepSeek、通义千问或 OpenAI-compatible 配置后，创建项目时就能选择它。</p>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
