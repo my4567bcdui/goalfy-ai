@@ -534,6 +534,21 @@ select:focus {
   font-weight: 700;
 }
 
+.helper-box {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  color: #536982;
+  background: #f8fbfe;
+  border: 1px solid #dce6f0;
+  border-radius: 8px;
+  line-height: 1.5;
+}
+
+.helper-box strong {
+  color: #26374f;
+}
+
 .full-span {
   grid-column: 1 / -1;
 }

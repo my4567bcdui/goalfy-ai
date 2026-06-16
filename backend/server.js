@@ -98,6 +98,9 @@ async function callOpenAICompatible(config, messages, options = {}) {
   if (!config?.apiKey || !config?.baseUrl || !config?.model) {
     throw new Error("模型配置缺少 API Key、Base URL 或 Model");
   }
+  if (String(config.baseUrl).includes("/anthropic")) {
+    throw new Error("当前版本使用 OpenAI-compatible /chat/completions 协议。DeepSeek Base URL 请改为 https://api.deepseek.com/v1");
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 30000);
@@ -516,6 +519,20 @@ async function router(req, res) {
       };
       modelConfigs.set(id, config);
       send(res, 201, modelConfigSummary(config));
+      return;
+    }
+
+    if (req.method === "DELETE" && parts[0] === "model-configs" && parts[1]) {
+      const existed = modelConfigs.delete(parts[1]);
+      if (!existed) {
+        notFound(res);
+        return;
+      }
+      const configs = Array.from(modelConfigs.values());
+      if (configs.length && !configs.some((config) => config.isDefault)) {
+        configs[0].isDefault = true;
+      }
+      send(res, 200, { ok: true });
       return;
     }
 

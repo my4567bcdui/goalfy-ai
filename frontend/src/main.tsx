@@ -318,6 +318,7 @@ function App() {
           <ModelConfigView
             modelConfigs={modelConfigs}
             onCreated={(config) => setModelConfigs((current) => [config, ...current.map((item) => ({ ...item, isDefault: config.isDefault ? false : item.isDefault }))])}
+            onDeleted={(configId) => setModelConfigs((current) => current.filter((item) => item.id !== configId))}
             onError={setError}
           />
         )}
@@ -910,10 +911,12 @@ function ToolsView({
 function ModelConfigView({
   modelConfigs,
   onCreated,
+  onDeleted,
   onError
 }: {
   modelConfigs: ModelConfig[];
   onCreated: (config: ModelConfig) => void;
+  onDeleted: (configId: string) => void;
   onError: (message: string) => void;
 }) {
   const [form, setForm] = useState({
@@ -960,6 +963,20 @@ function ModelConfigView({
       setTestResult(result.content || "连接成功");
     } catch (caught) {
       onError(caught instanceof Error ? caught.message : "模型连接测试失败");
+    }
+  };
+
+  const remove = async (config: ModelConfig) => {
+    try {
+      await run(() =>
+        request<{ ok: boolean }>(`/model-configs/${config.id}`, {
+          method: "DELETE"
+        })
+      );
+      onDeleted(config.id);
+      setTestResult(`已删除模型配置：${config.name}`);
+    } catch (caught) {
+      onError(caught instanceof Error ? caught.message : "删除模型配置失败");
     }
   };
 
@@ -1025,6 +1042,12 @@ function ModelConfigView({
             设为默认模型
           </label>
         </div>
+        <div className="helper-box">
+          <strong>常用配置</strong>
+          <span>DeepSeek：Base URL 填 `https://api.deepseek.com/v1`，Model 填 `deepseek-chat`。</span>
+          <span>通义千问兼容模式：Base URL 填 `https://dashscope.aliyuncs.com/compatible-mode/v1`。</span>
+          <span>不要填写 `/anthropic`，当前版本走 OpenAI-compatible `/chat/completions`。</span>
+        </div>
         <button className="primary-button large" onClick={create} disabled={busy || !form.apiKey.trim()}>
           {busy ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
           保存模型配置
@@ -1048,6 +1071,10 @@ function ModelConfigView({
             <button className="secondary-button" onClick={() => test(config)} disabled={busy || !config.hasApiKey}>
               <RefreshCw size={16} />
               测试连接
+            </button>
+            <button className="secondary-button danger" onClick={() => remove(config)} disabled={busy}>
+              <Trash2 size={16} />
+              删除
             </button>
           </article>
         ))}
