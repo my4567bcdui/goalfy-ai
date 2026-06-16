@@ -930,6 +930,7 @@ function ModelConfigView({
     isDefault: true
   });
   const [testResult, setTestResult] = useState("");
+  const [dialog, setDialog] = useState<{ title: string; message: string; tone: "success" | "error" } | null>(null);
   const { busy, run } = useAsyncAction();
 
   const update = (patch: Partial<typeof form>) => {
@@ -947,9 +948,13 @@ function ModelConfigView({
       );
       onCreated(config);
       setForm((current) => ({ ...current, apiKey: "", isDefault: false }));
-      setTestResult("模型配置已保存。API Key 只保存在本地后端内存中。");
+      const message = "模型配置已保存，并已持久化到本地私有配置文件。";
+      setTestResult(message);
+      setDialog({ title: "保存成功", message, tone: "success" });
     } catch (caught) {
-      onError(caught instanceof Error ? caught.message : "保存模型配置失败");
+      const message = caught instanceof Error ? caught.message : "保存模型配置失败";
+      setDialog({ title: "保存失败", message, tone: "error" });
+      onError(message);
     }
   };
 
@@ -961,10 +966,13 @@ function ModelConfigView({
           method: "POST"
         })
       );
-      setTestResult(`连接成功：${result.content || config.name}`);
+      const message = `连接成功：${result.content || config.name}`;
+      setTestResult(message);
+      setDialog({ title: "API 连接成功", message, tone: "success" });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "模型连接测试失败";
       setTestResult(`连接失败：${message}`);
+      setDialog({ title: "API 连接失败", message, tone: "error" });
       onError(message);
     }
   };
@@ -977,14 +985,29 @@ function ModelConfigView({
         })
       );
       onDeleted(config.id);
-      setTestResult(`已删除模型配置：${config.name}`);
+      const message = `已删除模型配置：${config.name}`;
+      setTestResult(message);
+      setDialog({ title: "删除成功", message, tone: "success" });
     } catch (caught) {
-      onError(caught instanceof Error ? caught.message : "删除模型配置失败");
+      const message = caught instanceof Error ? caught.message : "删除模型配置失败";
+      setDialog({ title: "删除失败", message, tone: "error" });
+      onError(message);
     }
   };
 
   return (
     <section className="model-layout">
+      {dialog && (
+        <div className="modal-backdrop" role="presentation">
+          <div className={`modal-card ${dialog.tone}`} role="dialog" aria-modal="true" aria-label={dialog.title}>
+            <h3>{dialog.title}</h3>
+            <p>{dialog.message}</p>
+            <button className="primary-button" onClick={() => setDialog(null)}>
+              知道了
+            </button>
+          </div>
+        </div>
+      )}
       <div className="create-panel">
         <p className="eyebrow">LLM Config</p>
         <h2>添加大模型配置</h2>
@@ -1037,7 +1060,7 @@ function ModelConfigView({
               type="password"
               value={form.apiKey}
               onChange={(event) => update({ apiKey: event.target.value })}
-              placeholder="只保存在当前本地后端内存，不写入 Git"
+              placeholder="保存到本地私有配置文件，不写入 Git"
             />
           </label>
           <label className="checkbox-label full-span">

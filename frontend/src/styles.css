@@ -549,6 +549,45 @@ select:focus {
   color: #26374f;
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(16, 24, 40, 0.38);
+}
+
+.modal-card {
+  display: grid;
+  gap: 12px;
+  width: min(460px, 100%);
+  padding: 22px;
+  background: #ffffff;
+  border: 1px solid #dbe5ee;
+  border-radius: 8px;
+  box-shadow: 0 28px 70px rgba(16, 24, 40, 0.25);
+}
+
+.modal-card.success {
+  border-top: 4px solid #16a36a;
+}
+
+.modal-card.error {
+  border-top: 4px solid #d94332;
+}
+
+.modal-card h3,
+.modal-card p {
+  margin: 0;
+}
+
+.modal-card p {
+  color: #52677f;
+  line-height: 1.6;
+}
+
 .full-span {
   grid-column: 1 / -1;
 }

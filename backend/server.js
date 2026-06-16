@@ -1,8 +1,10 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "127.0.0.1";
+const MODEL_CONFIGS_FILE = new URL("./data/model-configs.json", import.meta.url);
 
 const projects = new Map();
 const scenarioPacks = new Map();
@@ -76,6 +78,34 @@ function modelConfigSummary(config) {
     hasApiKey: Boolean(config.apiKey),
     createdAt: config.createdAt
   };
+}
+
+async function loadModelConfigs() {
+  try {
+    const raw = await readFile(MODEL_CONFIGS_FILE, "utf8");
+    const configs = JSON.parse(raw);
+    if (Array.isArray(configs)) {
+      modelConfigs.clear();
+      for (const config of configs) {
+        if (config?.id && config?.name && config?.baseUrl && config?.model) {
+          modelConfigs.set(config.id, config);
+        }
+      }
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.warn(`Failed to load model configs: ${error.message}`);
+    }
+  }
+}
+
+async function persistModelConfigs() {
+  await mkdir(new URL("./data/", import.meta.url), { recursive: true });
+  await writeFile(
+    MODEL_CONFIGS_FILE,
+    JSON.stringify(Array.from(modelConfigs.values()), null, 2),
+    "utf8"
+  );
 }
 
 function defaultModelConfig() {
@@ -525,6 +555,7 @@ async function router(req, res) {
         createdAt: now()
       };
       modelConfigs.set(id, config);
+      await persistModelConfigs();
       send(res, 201, modelConfigSummary(config));
       return;
     }
@@ -539,6 +570,7 @@ async function router(req, res) {
       if (configs.length && !configs.some((config) => config.isDefault)) {
         configs[0].isDefault = true;
       }
+      await persistModelConfigs();
       send(res, 200, { ok: true });
       return;
     }
@@ -804,6 +836,7 @@ async function router(req, res) {
   }
 }
 
+await loadModelConfigs();
 seed();
 
 http.createServer(router).listen(PORT, HOST, () => {
