@@ -430,6 +430,13 @@ function notFound(res) {
   send(res, 404, { error: "Not found" });
 }
 
+function sanitizeErrorMessage(message) {
+  return String(message || "未知错误")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .slice(0, 260);
+}
+
 function getProject(id) {
   const project = projects.get(id);
   if (!project) {
@@ -634,7 +641,7 @@ async function router(req, res) {
         } catch (error) {
           project.steps = createFallbackPlan(project.goal, project.scenarioType);
           project.planSource = "fallback";
-          const reason = String(error.message || "未知错误").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").slice(0, 180);
+          const reason = sanitizeErrorMessage(error.message).slice(0, 180);
           project.planSummary = `模型生成失败，已使用本地模板。原因：${reason}`;
           project.finalDeliverable = null;
           createLog(project, "plan_fallback", project.planSummary);
@@ -792,7 +799,7 @@ async function router(req, res) {
   } catch (error) {
     send(res, 500, {
       error: "Internal server error",
-      detail: error.message
+      detail: sanitizeErrorMessage(error.message)
     });
   }
 }

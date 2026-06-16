@@ -955,14 +955,17 @@ function ModelConfigView({
 
   const test = async (config: ModelConfig) => {
     try {
+      setTestResult(`正在测试 ${config.name}...`);
       const result = await run(() =>
         request<{ ok: boolean; content: string }>(`/model-configs/${config.id}/test`, {
           method: "POST"
         })
       );
-      setTestResult(result.content || "连接成功");
+      setTestResult(`连接成功：${result.content || config.name}`);
     } catch (caught) {
-      onError(caught instanceof Error ? caught.message : "模型连接测试失败");
+      const message = caught instanceof Error ? caught.message : "模型连接测试失败";
+      setTestResult(`连接失败：${message}`);
+      onError(message);
     }
   };
 
